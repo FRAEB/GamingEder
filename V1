@@ -1,0 +1,765 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Catch & Win – Mobile</title>
+
+<link rel="preconnect" href="https://booking.alte-post-fieberbrunn.at" crossorigin>
+
+<style>
+  :root {
+    --bg:#0f2b36;
+    --fg:#e2e8f0;
+    --accent:#f4da40;
+    --accent-ink:#0c0a09;
+  }
+
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+
+  /* Layout: oben ausgerichtet, horizontal zentriert */
+  body{
+    display:flex;
+    justify-content:center;   /* horizontal zentrieren */
+    align-items:flex-start;   /* oben ausrichten */
+    color:var(--fg);
+    font:600 16px/1.4 system-ui,Segoe UI,Roboto;
+    background-color:#536E7A;
+  }
+
+  /* Container: max. Breite + zentriert + etwas Abstand nach oben */
+  .wrap{
+    width:100%;
+    max-width:800px;
+    padding:12px;
+    margin-top:16px;
+  }
+
+  .hud{
+    display:flex;
+    justify-content:space-between;
+    gap:8px;
+    margin-bottom:10px;
+    align-items:center;
+    flex-wrap:wrap;
+  }
+
+  /* Einheitliches Button-/Pill-Design */
+  .pill{
+    padding:.5rem .7rem;
+    border:1px solid #335461;
+    border-radius:999px;
+    background:#0b1222cc;
+    font-weight:700;
+    backdrop-filter:blur(4px);
+    display:inline-flex;
+    align-items:center;
+    justify-content:center;
+    color:var(--fg);
+    text-decoration:none;
+    cursor:pointer;
+    transition:transform .06s ease, background .2s ease, opacity .2s ease;
+  }
+  .pill:hover{background:#15283acc}
+  .pill:active{transform:scale(.97)}
+  .pill[disabled]{opacity:.5;cursor:not-allowed}
+  .pill:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+  .board{position:relative}
+  .board.win-lock { pointer-events: none; }
+  .board.win-lock #winOverlay { pointer-events: auto; }
+
+  /* Canvas: responsive über width:100% */
+  canvas{
+    width:100%;
+    height:auto;
+    display:block;
+    border-radius:16px;
+    box-shadow:0 12px 32px rgba(0,0,0,.35);
+    background:#15343F;
+    touch-action:none;
+  }
+
+  .overlay{
+    position:absolute;
+    inset:0;
+    display:grid;
+    place-items:center;
+    background:rgba(0,0,0,.35);
+    backdrop-filter:blur(3px);
+    border-radius:16px;
+  }
+  .card{
+    display:grid;
+    gap:.6rem;
+    justify-items:center;
+    background:#0f172acc;
+    border:1px solid #334155;
+    border-radius:14px;
+    padding:14px 16px;
+    text-align:center;
+    max-width:92%;
+  }
+  .big{font-size:1.35rem}
+
+  .note{
+    display:grid;
+    gap:.25rem;
+    justify-items:center;
+    border:1px dashed #475569;
+    background:#0b1323b3;
+    border-radius:12px;
+    padding:.7rem .9rem;
+    font-weight:500;
+    line-height:1.35;
+    max-width:28rem;
+  }
+  .note .title{font-size:1.05rem;font-weight:800}
+
+  .agree{
+    font-weight:500;
+    font-size:.95rem;
+    opacity:.95;
+    display:flex;
+    gap:.5rem;
+    align-items:flex-start;
+    text-align:left;
+    max-width:28rem;
+  }
+  .agree input{transform:translateY(2px)}
+
+  .toast{
+    position:fixed;
+    left:0;
+    right:0;
+    bottom:18px;
+    display:grid;
+    place-items:center;
+    pointer-events:none;
+  }
+  .toast > div{
+    background:#111827cc;
+    color:#e5e7eb;
+    border:1px solid #334155;
+    border-radius:12px;
+    padding:.55rem .9rem;
+    backdrop-filter:blur(6px);
+  }
+  .hidden{display:none}
+
+  /* Gewinn-Overlay */
+  #winOverlay .card{gap:.9rem;padding:18px 18px}
+  .voucher{
+    display:grid;
+    gap:.5rem;
+    justify-items:center;
+    padding:.85rem 1rem;
+    border-radius:12px;
+    background:rgba(244,218,64,.12);
+    border:1px solid rgba(244,218,64,.4);
+    max-width:28rem;
+  }
+  .voucher .label{opacity:.9}
+  .voucher .code{
+    font-size:clamp(22px,5.5vw,30px);
+    letter-spacing:.04em;
+    background:var(--accent);
+    color:var(--accent-ink);
+    padding:.35rem .6rem;
+    border-radius:10px;
+    font-weight:900;
+    text-shadow:0 1px 0 rgba(255,255,255,.35);
+    cursor:pointer;
+  }
+  .voucher .code.copied{
+    outline:2px solid var(--accent);
+    box-shadow:0 0 0 6px rgba(244,218,64,.25);
+  }
+  .helper{opacity:.95}
+  .cta{
+    display:grid;
+    gap:.5rem;
+    justify-items:center;
+    max-width:28rem;
+  }
+
+  :where(a,button,[tabindex]):focus-visible{
+    outline:2px solid #fbbf24;
+    outline-offset:2px;
+  }
+
+  @media (prefers-reduced-motion: reduce){
+    .toast > div{transition:none}
+    .pill:active{transform:none}
+  }
+  @media (max-width:520px){
+    body{font-size:15px}
+    .hud{gap:6px}
+    .agree{font-size:.9rem}
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Hintergrundmusik (versteckt) -->
+    <audio id="bgm"
+      src="https://static.wixstatic.com/mp3/a08f53_b4e0e2bd696e4b4f9e71c5b8bd270dcc.mp3"
+      preload="auto" loop playsinline hidden></audio>
+
+    <div class="hud">
+      <div class="pill">Treffer: <span id="hits">0</span> / <span id="goal">30</span></div>
+      <div class="pill">Zeit: <span id="time">25.0</span>s</div>
+      <div class="pill">Versuche übrig: <span id="triesLeft">3</span>/3</span></div>
+      <button id="mute" class="pill" aria-pressed="false" title="Musik stummschalten / wieder einschalten">🔊 Musik</button>
+      <button id="restart" class="pill" title="Aktuellen Versuch neu starten (zählt nicht als neuer Start)">Neustart</button>
+    </div>
+
+    <div class="board">
+      <canvas id="game" width="800" height="450" aria-label="Catch & Win"></canvas>
+
+      <!-- Start-Overlay -->
+      <div id="startOverlay" class="overlay">
+        <div class="card">
+          <div class="big">Tippen oder Klicken zum Start</div>
+
+          <div id="preStartMsg" class="note" aria-live="polite">
+            <div class="title">Bevor’s losgeht …</div>
+            <div>möchte der Eder sicherstellen, dass du bestens informiert in das Spiel startest.</div>
+            <div>Bitte lies dir die Spielregeln kurz durch und setze anschließend einen Haken, wenn du einverstanden bist.</div>
+          </div>
+
+          <label class="agree">
+            <input type="checkbox" id="agreeChk" />
+            <span>
+              Ich bestätige, die Spielregeln vollständig gelesen zu haben und akzeptiere diese. <br/>
+              (Hinweis: Max. 3 Versuche, der Rabattcode ist nicht übertragbar, nur einmal einlösbar, nicht in bar ablösbar und nicht mit anderen Angeboten oder Pauschalen kombinierbar)
+            </span>
+          </label>
+
+          <div id="triesInfo" style="opacity:.9">
+            Du hast noch <b><span id="triesInline">3</span>/3</b> Versuche.
+          </div>
+          <button id="startBtn" class="pill" disabled>Los geht’s 🚀</button>
+        </div>
+      </div>
+
+      <div id="limitOverlay" class="overlay hidden">
+        <div class="card">
+          <div class="big">Limit erreicht</div>
+          <div>Du hast deine 3 Spielversuche verbraucht.</div>
+        </div>
+      </div>
+
+      <!-- Gewinn-Overlay -->
+      <div id="winOverlay" class="overlay hidden" role="dialog" aria-modal="true" aria-labelledby="winTitle" aria-describedby="winDesc">
+        <div class="card">
+          <div class="big" id="winTitle">Gewonnen! 🎉</div>
+
+          <div class="voucher">
+            <div class="label" id="winDesc">Dein Gutscheincode:</div>
+            <div id="voucherCode" class="code" title="Klicken zum Kopieren" tabindex="0">—</div>
+            <button id="copyCode" class="pill" type="button" aria-label="Gutscheincode kopieren">Code kopieren</button>
+          </div>
+
+          <div class="helper">💡 Kopiere dir diesen Code und löse ihn gleich ein! Achtung dieser wird nicht gespeichert. </div>
+
+          <div class="cta">
+            <div>Und jetzt: Auf die Plätze, fertig, Urlaub! Buch dir deine Auszeit und löse dein Post-Geheimnis gleich ein.</div>
+            <a class="pill" id="bookBtn" href="https://booking.alte-post-fieberbrunn.at/?activeBookingEngine=KBE&language=de&propertyCode=AT_FIEB_ALTEPOST" target="_blank" rel="noopener">URLAUB BUCHEN</a>
+          </div>
+
+          <button id="winContinue" class="pill hidden">Zurück zum Start</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"><div></div></div>
+
+<script>
+(() => {
+  /* ========= Konfiguration ========= */
+  const ICON_SRC = "https://static.wixstatic.com/media/2ab193_25c3ea3972fc49ddaeb70065a7148182~mv2.png";
+  const BASE_GOAL = 30;
+  const BASE_DURATION = 25_000;  // ms
+  const BASE_SPAWN = 560;        // ms
+
+  const DIFF = 1.10;                           // +10 % Schwierigkeit
+  const GOAL = BASE_GOAL;
+  const DURATION = BASE_DURATION;
+  const SPAWN_MS_BASE = Math.round(BASE_SPAWN / DIFF);
+  const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const VY_MULT = DIFF;
+  const SWAY_MULT = REDUCED_MOTION ? 0.5 : DIFF;
+  const CATCHER_WIDTH_MULT = 1/DIFF;
+
+  const MAX_PLAYS = 3;
+  const STORAGE_KEY = "catchWinPlays_v4";
+  const WIN_MIN_MS = 10_000;
+
+  /* ========= DOM ========= */
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const startOverlay = document.getElementById('startOverlay');
+  const startBtn = document.getElementById('startBtn');
+  const winOverlay = document.getElementById('winOverlay');
+  const winContinue = document.getElementById('winContinue');
+  const voucherCodeEl = document.getElementById('voucherCode');
+  const copyBtn = document.getElementById('copyCode');
+  const limitOverlay = document.getElementById('limitOverlay');
+  const restartBtn = document.getElementById('restart');
+  const hitsEl = document.getElementById('hits');
+  const goalEl = document.getElementById('goal');
+  const timeEl = document.getElementById('time');
+  const triesLeftEl = document.getElementById('triesLeft');
+  const triesInlineEl = document.getElementById('triesInline');
+  const toast = document.getElementById('toast');
+  const toastBox = toast.firstElementChild;
+  const agreeChk = document.getElementById('agreeChk');
+  const preStartMsg = document.getElementById('preStartMsg');
+  const board = document.querySelector('.board');
+
+  /* ========= Audio ========= */
+  const bgm = document.getElementById('bgm');
+  const muteBtn = document.getElementById('mute');
+  const BGM_KEY = 'catchWin_bgmMuted_v1';
+  let bgmStarted = false;
+
+  if (bgm) {
+    bgm.volume = 0.35;
+    const wasMuted = localStorage.getItem(BGM_KEY) === '1';
+    bgm.muted = wasMuted;
+    updateMuteUI();
+  }
+
+  function updateMuteUI(){
+    if (!muteBtn) return;
+    const muted = bgm?.muted ?? true;
+    muteBtn.setAttribute('aria-pressed', String(!muted));
+    muteBtn.textContent = muted ? '🔇 Musik' : '🔊 Musik';
+  }
+
+  function startBgm(){
+    if (!bgm || bgmStarted) return;
+    bgmStarted = true;
+    bgm.play().catch(() => {
+      const tryOnce = () => {
+        bgm.play().finally(()=> window.removeEventListener('pointerdown', tryOnce));
+      };
+      window.addEventListener('pointerdown', tryOnce, { once:true, passive:true });
+    });
+  }
+
+  muteBtn?.addEventListener('click', () => {
+    if (!bgm) return;
+    bgm.muted = !bgm.muted;
+    localStorage.setItem(BGM_KEY, bgm.muted ? '1' : '0');
+    updateMuteUI();
+  });
+
+  /* ========= Responsive ========= */
+  let DPR = 1, viewW = 800, viewH = 450, scale = 1;
+  let SPAWN_MS = SPAWN_MS_BASE;
+  let ITEM_SIZE = 60, CATCHER_W = 110, CATCHER_H = 22;
+
+  const catcher = { x: 0, y: 0, w: CATCHER_W, h: CATCHER_H, speed: 380 };
+
+  function fitCanvas() {
+    const box = canvas.parentElement.getBoundingClientRect();
+    viewW = Math.max(320, Math.floor(box.width));
+
+    // >>> WICHTIG: HÖHERES FELD AUF MOBIL <<<    
+    if (window.innerWidth < 600) {
+      // Mobile – höheres Spielfeld
+      viewH = Math.floor(viewW * 1.35); // ca. 4:5 / 10:16
+    } else {
+      // Desktop – klassisch 16:9
+      viewH = Math.floor(viewW * 9/16);
+    }
+
+    DPR = Math.max(1, Math.min(3, window.devicePixelRatio || 1));
+    canvas.width  = Math.floor(viewW * DPR);
+    canvas.height = Math.floor(viewH * DPR);
+    canvas.style.height = viewH + "px";
+    ctx.setTransform(DPR,0,0,DPR,0,0);
+    ctx.imageSmoothingEnabled = true;
+    try { ctx.imageSmoothingQuality = 'high'; } catch {}
+    recalibrateSizes();
+    catcher.y = viewH - Math.round(36 * scale);
+  }
+
+  function recalibrateSizes(){
+    scale = Math.max(0.75, Math.min(1.2, viewW/800));
+    ITEM_SIZE = Math.round(56 * scale);
+    const smallBoost = viewW < 380 ? 1.1 : 1;
+    CATCHER_W = Math.round(110 * CATCHER_WIDTH_MULT * scale * smallBoost);
+    CATCHER_H = Math.round(22 * scale);
+    SPAWN_MS = (viewW < 420) ? Math.max(440, Math.round(SPAWN_MS_BASE * 0.9)) : SPAWN_MS_BASE;
+    goalEl.textContent = GOAL;
+    catcher.w = CATCHER_W; catcher.h = CATCHER_H;
+  }
+
+  window.addEventListener('resize', () => {
+    const oldW = viewW;
+    fitCanvas();
+    if (oldW) catcher.x *= (viewW/oldW);
+  });
+
+  /* ========= Game State ========= */
+  let items = [];
+  let running = false, done = false, started = false;
+
+  let remainMs = DURATION;
+  let spawnElapsed = 0;
+
+  let rafId = null;
+  let prevTs = 0;
+
+  let hits = 0, pointerX = 0, keyLeft=false, keyRight=false;
+
+  /* ========= Limit ========= */
+  function getPlays(){ return Number(localStorage.getItem(STORAGE_KEY) || 0); }
+  function setPlays(n){ localStorage.setItem(STORAGE_KEY, String(n)); }
+  function incPlays(){ setPlays(getPlays()+1); }
+  function canStart(){ return getPlays() < MAX_PLAYS; }
+
+  function updateTriesUI(){
+    const left = Math.max(0, MAX_PLAYS - getPlays());
+    triesLeftEl.textContent = left; triesInlineEl.textContent = left;
+    updateStartBtnState();
+    if (left <= 0) limitOverlay.classList.remove('hidden'); else limitOverlay.classList.add('hidden');
+  }
+
+  function updateStartBtnState(){
+    const allowed = agreeChk.checked && canStart();
+    startBtn.disabled = !allowed;
+    startBtn.textContent = allowed ? "Los geht’s 🚀" : (agreeChk.checked ? "Los geht’s 🚀" : "Bitte bestätigen ✓");
+    if (preStartMsg){ preStartMsg.classList.toggle('hidden', agreeChk.checked); }
+  }
+  agreeChk?.addEventListener('change', updateStartBtnState);
+
+  /* ========= Icon ========= */
+  const iconImg = new Image(); let iconReady = false;
+  try { iconImg.referrerPolicy = "no-referrer"; } catch {}
+  iconImg.onload = () => { iconReady = true; };
+  iconImg.onerror = () => {
+    iconReady = false;
+    showToast('Bild konnte nicht geladen werden – benutze Platzhalter.',1600);
+  };
+  iconImg.src = ICON_SRC + (ICON_SRC.includes('?') ? '&' : '?') + 'v=' + Date.now();
+
+  /* ========= Gutscheincode (gewichtete Auswahl) ========= */
+  function pickVoucher(){
+    const table = [
+      {code:'APF50$EUR', w:1},
+      {code:'APF20!EUR', w:9},
+      {code:'APF10&EUR', w:90},
+    ];
+    const total = table.reduce((s,x)=>s+x.w,0);
+    let r = Math.random()*total;
+    for (const x of table){
+      if ((r -= x.w) < 0) return x.code;
+    }
+    return table[table.length-1].code;
+  }
+
+  /* ========= Utilities ========= */
+  function rand(a,b){ return a + Math.random()*(b-a); }
+  function roundRect(x,y,w,h,r){
+    ctx.beginPath();
+    ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r);
+    ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r);
+    ctx.arcTo(x,y,x+w,y,r); ctx.closePath();
+  }
+  function showToast(msg, ms=1600){
+    toastBox.textContent = msg;
+    toast.classList.remove('hidden');
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(()=>toast.classList.add('hidden'), ms);
+  }
+
+  /* ========= Copy-to-Clipboard ========= */
+  function copyVoucher() {
+    const code = (voucherCodeEl.textContent || '').trim();
+    if (!code || code === '—') {
+      showToast('Kein Code zum Kopieren', 1200);
+      return;
+    }
+
+    const flash = () => {
+      voucherCodeEl.classList.add('copied');
+      setTimeout(()=> voucherCodeEl.classList.remove('copied'), 400);
+    };
+
+    const fallback = () => {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        ta.setAttribute('readonly','');
+        ta.style.position='fixed';
+        ta.style.opacity='0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        showToast(ok ? 'Code kopiert 📋' : 'Konnte nicht kopieren', 1400);
+        flash();
+      } catch {
+        showToast('Konnte nicht kopieren', 1400);
+      }
+    };
+
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(code)
+        .then(()=>{
+          showToast('Code kopiert 📋',1200);
+          flash();
+        })
+        .catch(fallback);
+    } else {
+      fallback();
+    }
+  }
+  copyBtn?.addEventListener('click', copyVoucher);
+  voucherCodeEl?.addEventListener('click', copyVoucher);
+
+  /* ========= HUD Lock ========= */
+  function lockHud(disabled){
+    restartBtn.disabled = !!disabled;
+    restartBtn.style.opacity = disabled ? .5 : 1;
+  }
+
+  /* ========= Start-/Overlay ========= */
+  function showStart(){
+    running = false; done = false;
+    startOverlay.classList.remove('hidden');
+    limitOverlay.classList.add('hidden');
+    winOverlay.classList.add('hidden');
+    board.classList.remove('win-lock');
+    updateTriesUI();
+    lockHud(false);
+    startBtn.focus({preventScroll:true});
+  }
+
+  /* ========= Game Logic ========= */
+  function reset(){
+    items.length = 0; hits = 0; done = false;
+    catcher.x = Math.max(0, viewW/2 - catcher.w/2);
+    catcher.y = viewH - Math.round(36 * scale);
+    spawnElapsed = 0;
+    remainMs = DURATION;
+    prevTs = 0;
+    showToast('Fange die Bilder mit dem Finger! 👆', 1200);
+    hitsEl.textContent = hits;
+  }
+
+  function spawn(){
+    const x = rand(ITEM_SIZE, viewW-ITEM_SIZE);
+    const vy = rand(150, 280) / 1000 * VY_MULT;
+    const sway = (Math.random() * 0.85 + 0.25) * SWAY_MULT * (Math.random()<.5? -1:1);
+    items.push({ x, y: -ITEM_SIZE, vy, sway, size: ITEM_SIZE });
+  }
+
+  function drawBackground() {
+    ctx.save();
+    ctx.globalAlpha = .10;
+    ctx.strokeStyle = '#12303A';
+    for (let y=0; y<viewH; y+=Math.round(28*scale)){
+      ctx.beginPath();
+      ctx.moveTo(0,y);
+      ctx.lineTo(viewW,y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawCatcher() {
+    ctx.save();
+    ctx.fillStyle = '#f4da40';
+    roundRect(catcher.x, catcher.y, catcher.w, catcher.h, Math.round(10*scale));
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawItem(it) {
+    const s = it.size;
+    const x = Math.round(it.x - s/2);
+    const y = Math.round(it.y - s/2);
+    if (iconReady) {
+      ctx.save();
+      ctx.globalAlpha = 0.95;
+      ctx.shadowColor = 'rgba(244, 218, 64, 0.35)';
+      ctx.shadowBlur = 10 * scale;
+      ctx.drawImage(iconImg, x, y, s, s);
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(it.x, it.y, s/2, 0, Math.PI*2);
+      ctx.fillStyle = '#eab308';
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  function collides(it){
+    const r = it.size/2;
+    return (it.x+r > catcher.x) && (it.x-r < catcher.x+catcher.w) &&
+           (it.y+r > catcher.y) && (it.y-r < catcher.y+catcher.h);
+  }
+
+  function updateUI(){
+    timeEl.textContent = (remainMs/1000).toFixed(1);
+    hitsEl.textContent = hits;
+  }
+
+  /* ========= WIN & LOSE ========= */
+  function showWinOverlay(code){
+    voucherCodeEl.textContent = code;
+    sessionStorage.setItem('lastVoucherCode', code);
+    winOverlay.classList.remove('hidden');
+    board.classList.add('win-lock');
+    lockHud(true);
+    setTimeout(()=> voucherCodeEl.focus(), 0);
+    winContinue.classList.add('hidden');
+    setTimeout(()=>{ winContinue.classList.remove('hidden'); }, WIN_MIN_MS);
+  }
+
+  function win(){
+    done = true; running = false;
+    const code = pickVoucher();
+    showToast(`Gewonnen! 🎉 Dein Code: ${code}`, 1600);
+    try {
+      parent.postMessage?.({type:'CATCH_GAME_WIN', code}, '*');
+    } catch {}
+    showWinOverlay(code);
+  }
+
+  function lose(){
+    done = true; running = false;
+    showToast('Zeit abgelaufen! Nochmal versuchen?', 1600);
+    setTimeout(showStart, 1200);
+  }
+
+  /* ========= Controls ========= */
+  canvas.addEventListener('pointermove', (e)=>{
+    const rect = canvas.getBoundingClientRect();
+    pointerX = (e.clientX - rect.left) / rect.width * viewW;
+  }, {passive:true});
+  canvas.addEventListener('pointerdown', (e)=>{
+    const rect = canvas.getBoundingClientRect();
+    pointerX = (e.clientX - rect.left) / rect.width * viewW;
+  }, {passive:true});
+  window.addEventListener('keydown', (e)=>{
+    if (e.key==='ArrowLeft')  keyLeft = true;
+    if (e.key==='ArrowRight') keyRight = true;
+  });
+  window.addEventListener('keyup', (e)=>{
+    if (e.key==='ArrowLeft')  keyLeft = false;
+    if (e.key==='ArrowRight') keyRight = false;
+    if (e.key==='r' && running) reset();
+  });
+
+  restartBtn.addEventListener('click', ()=>{
+    if (running) {
+      reset();
+    } else {
+      if (!canStart()) {
+        updateTriesUI();
+        limitOverlay.classList.remove('hidden');
+        return;
+      }
+      startOverlay.classList.remove('hidden');
+      updateStartBtnState();
+    }
+  });
+
+  winContinue.addEventListener('click', showStart);
+
+  /* ========= Loop (einzige rAF) ========= */
+  function loop(ts){
+    rafId = requestAnimationFrame(loop);
+    if (!prevTs) prevTs = ts;
+    let dt = ts - prevTs;
+    if (dt > 80) dt = 80;
+    prevTs = ts;
+
+    if (!running) return;
+
+    remainMs = Math.max(0, remainMs - dt);
+    if (!done && remainMs <= 0){ lose(); }
+
+    spawnElapsed += dt;
+    if (spawnElapsed >= SPAWN_MS) {
+      spawnElapsed = 0;
+      spawn();
+    }
+
+    items.forEach(it=>{
+      it.y += it.vy * dt;
+      it.x += Math.sin((ts+it.y)*0.002)*it.sway;
+    });
+    items = items.filter(it => it.y - it.size/2 <= viewH+4);
+
+    if (keyLeft)  catcher.x -= catcher.speed * scale * dt/1000;
+    if (keyRight) catcher.x += catcher.speed * scale * dt/1000;
+    if (!keyLeft && !keyRight){
+      const target = (pointerX || viewW/2) - catcher.w/2;
+      catcher.x += (target - catcher.x) * 0.28;
+    }
+    catcher.x = Math.max(0, Math.min(viewW - catcher.w, catcher.x));
+
+    for (let i=items.length-1;i>=0;i--){
+      if (collides(items[i])){
+        items.splice(i,1);
+        hits++;
+        showToast(`+1  (${hits}/${GOAL})`, 700);
+        if (!done && hits >= GOAL){
+          win();
+          break;
+        }
+      }
+    }
+
+    ctx.clearRect(0,0,viewW,viewH);
+    drawBackground();
+    items.forEach(drawItem);
+    drawCatcher();
+    updateUI();
+  }
+
+  /* ========= Start-Handling ========= */
+  startBtn.addEventListener('click', ()=>{
+    if (!agreeChk.checked){
+      showToast('Bitte bestätige die Spielregeln ✓', 1500);
+      return;
+    }
+    if (!canStart()){
+      updateTriesUI();
+      limitOverlay.classList.remove('hidden');
+      return;
+    }
+    incPlays();
+    updateTriesUI();
+
+    startOverlay.classList.add('hidden');
+    limitOverlay.classList.add('hidden');
+    winOverlay.classList.add('hidden');
+    started = true;
+    reset();
+    startBgm();
+    running = true;
+  });
+
+  /* ========= Init ========= */
+  fitCanvas();
+  goalEl.textContent = GOAL;
+  timeEl.textContent = (DURATION/1000).toFixed(1);
+  updateTriesUI();
+  updateStartBtnState();
+  if (!rafId) rafId = requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
